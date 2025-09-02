@@ -1,6 +1,7 @@
 import NextAuth, { type NextAuthOptions, type Session } from "next-auth";
 import Google from "next-auth/providers/google";
 import type { JWT } from "next-auth/jwt";
+import { sql } from '@/lib/pg';
 
 const googleClientId =
   process.env.GOOGLE_CLIENT_ID ??
@@ -28,7 +29,16 @@ export const authOptions: NextAuthOptions = {
   secret: process.env.NEXTAUTH_SECRET ?? process.env.AUTH_SECRET,
   session: { strategy: "jwt" },
   callbacks: {
-    async signIn() {
+    async signIn({ user }) {
+      try {
+        const email = user?.email || '';
+        const name = user?.name || null;
+        const image = (user as any)?.image || null;
+        if (email) {
+          await sql`insert into users (email, name, image) values (${email}, ${name}, ${image})
+            on conflict (email) do update set name=excluded.name, image=excluded.image`;
+        }
+      } catch {}
       return true;
     },
     async redirect({ url, baseUrl }) {

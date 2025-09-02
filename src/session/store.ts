@@ -1,6 +1,7 @@
 import type { SessionState } from '@/session/state';
 import fs from 'fs/promises';
 import path from 'path';
+import { getCollection } from '@/lib/mongo';
 
 export interface SessionStore {
   get(sessionKey: string): Promise<SessionState | undefined>;
@@ -58,11 +59,39 @@ class JsonFileStore implements SessionStore {
   }
 }
 
+class MongoStore implements SessionStore {
+  private async col() {
+    return getCollection<{ _id: string; state: SessionState; lastActivity: number }>('sessions');
+  }
+  async get(k: string) {
+    try {
+      const doc = await (await this.col()).findOne({ _id: k });
+      return doc?.state as SessionState | undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  async set(k: string, v: SessionState) {
+    try {
+      await (await this.col()).updateOne(
+        { _id: k },
+        { $set: { state: v, lastActivity: Date.now() } },
+        { upsert: true }
+      );
+    } catch {}
+  }
+  async delete(k: string) {
+    try { await (await this.col()).deleteOne({ _id: k }); } catch {}
+  }
+}
+
 let storeInstance: SessionStore | null = null;
 export function getSessionStore(): SessionStore {
   if (storeInstance) return storeInstance;
-  const useFile = process.env.SESSION_STORE === 'file';
-  storeInstance = useFile ? new JsonFileStore() : new MemoryStore();
+  const mode = String(process.env.SESSION_STORE || '').toLowerCase();
+  if (mode === 'file') storeInstance = new JsonFileStore();
+  else if (mode === 'mongo') storeInstance = new MongoStore();
+  else storeInstance = new MemoryStore();
   return storeInstance;
 }
 

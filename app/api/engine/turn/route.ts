@@ -23,6 +23,8 @@ import { buildLessonRagIndex, retrieveTopKWithScores, maxSimilarity } from '@/ai
 import { engineLogger } from '@/engine/logger';
 import { normalize } from '@/engine/eval';
 import { buildDeterministicFeedback } from '@/engine/feedback';
+import { getServerSession } from 'next-auth';
+import { authOptions as sharedAuthOptions } from '@/lib/auth';
 
 
 // Evita repetir frases casi idénticas al componer mensajes
@@ -110,9 +112,23 @@ async function loadCoursePolicies(courseId?: string) {
 export async function POST(req: Request) {
 	try {
 		const body = (await req.json()) as Body;
-		const { sessionKey, userInput = '', planUrl = '/courses/SSO001/lessons/lesson02.json', reset = false, clientState, adaptiveMode = false } = body;
+		const { sessionKey: clientSessionKey, userInput = '', planUrl = '/courses/SSO001/lessons/lesson02.json', reset = false, clientState, adaptiveMode = false } = body;
+		// Resolver sesión de usuario (NextAuth) para clave por usuario+plan
+		let userEmail: string | undefined;
+		try {
+			const sess = await getServerSession(sharedAuthOptions as any);
+			userEmail = (sess as any)?.user?.email as string | undefined;
+		} catch {}
+		const sessionKey = userEmail ? `user:${userEmail}:${planUrl}` : clientSessionKey;
+		const shouldReset = reset && !userEmail;
 		let pendingInput = (userInput || '').toString();
-		if (reset) {
+		// Registrar mensaje del estudiante en historial
+		try {
+			if (pendingInput && pendingInput.trim()) {
+				await appendHistory(sessionKey, { sender: 'student', content: pendingInput });
+			}
+		} catch {}
+		if (shouldReset) {
 			SESSIONS.delete(sessionKey);
 			try { await getSessionStore().delete(sessionKey); } catch {}
 			try { await clearHistory(sessionKey); } catch {}
@@ -1291,15 +1307,19 @@ export async function POST(req: Request) {
 				message = q2 || message || '';
 			}
 		}
-		// Persist history (JSONL estilo MongoDB-like)
+		// Persist assistant reply as combined message
 		try {
-			await appendHistory(sessionKey, {
-				planUrl: state.planUrl,
-				stepIdx: state.stepIdx,
-				momentIdx: state.momentIdx,
-				message,
-				followUp
-			});
+			const norm = (s: string) => (s || '').trim();
+			const combined = [norm(message), norm(followUp)].filter(Boolean).join('\n\n');
+			if (combined) {
+				await appendHistory(sessionKey, {
+					planUrl: state.planUrl,
+					stepIdx: state.stepIdx,
+					momentIdx: state.momentIdx,
+					sender: 'ai',
+					content: combined
+				});
+			}
 		} catch {}
 
 		// Debug logging opcional

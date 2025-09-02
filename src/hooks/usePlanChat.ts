@@ -31,11 +31,28 @@ export function usePlanChat(planUrl: string = '') {
 				sessionKeyRef.current = generateSessionKey();
 			}
 		}
-		// Primer turno para obtener el primer paso del plan (evitar doble invocación en StrictMode)
-		if (!bootedRef.current && planUrl) {
+		// Rehidratar historial completo antes del primer turno
+		async function boot() {
+			if (bootedRef.current || !planUrl) return;
 			bootedRef.current = true;
+			try {
+				const url = new URL('/api/engine/history', window.location.origin);
+				url.searchParams.set('planUrl', planUrl);
+				url.searchParams.set('sessionKey', sessionKeyRef.current);
+				const res = await fetch(url.toString(), { cache: 'no-store' });
+				if (res.ok) {
+					const json = await res.json();
+					const items: Array<{ sender: 'ai'|'student'; content: string; ts: number }> = json?.items || [];
+					if (Array.isArray(items) && items.length) {
+						setMessages(items.map((it, idx) => ({ id: `${idx+1}`, sender: it.sender, content: it.content, timestamp: new Date(it.ts || Date.now()) })));
+						idSeq.current = items.length + 1;
+					}
+				}
+			} catch {}
+			// Siempre pedir el primer turno para asegurar estado y follow-up
 			void turn('');
 		}
+		void boot();
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [planUrl]);
 
