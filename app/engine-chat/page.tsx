@@ -3,12 +3,14 @@ import EngineChatLayout from '@/components/EngineChatLayout';
 import { usePlanChat } from '@/hooks/usePlanChat';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { useSession } from 'next-auth/react';
 
 type LessonRef = { id: string; name?: string; planUrl: string };
 type CourseRef = { id: string; name?: string; lessons: LessonRef[] };
 type Registry = { courses: CourseRef[] };
 
 export default function EngineChatPage() {
+  const { status, data } = useSession();
   const [registry, setRegistry] = useState<Registry | null>(null);
   const [selectedCourseId, setSelectedCourseId] = useState<string>('');
   const [selectedLessonId, setSelectedLessonId] = useState<string>('');
@@ -127,6 +129,15 @@ export default function EngineChatPage() {
     hintsUsed: (state as any)?.hintsUsed,
     maxHints: (state as any)?.maxHints
   }), [state?.momentIdx, (state as any)?.stepCode, (state as any)?.hintsUsed, (state as any)?.maxHints]);
+
+  useEffect(() => {
+    const qWelcome = searchParams?.get('welcome');
+    if (qWelcome && status === 'authenticated') {
+      const name = data?.user?.name || data?.user?.email || 'usuario';
+      // Lightweight, native popup
+      alert(`¡Bienvenido, ${name}!`);
+    }
+  }, [searchParams, status, data?.user?.name, data?.user?.email]);
 
   return (
     <div className="fixed inset-0 bg-slate-100 overflow-hidden">
